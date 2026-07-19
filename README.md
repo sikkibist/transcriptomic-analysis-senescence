@@ -83,6 +83,7 @@ PCA plot, MA plot, volcano plot, and heatmap of top differentially expressed gen
 - Single-cell RNA-seq to resolve subpopulation-specific responses
 - Multi-omics integration (proteomics/epigenomics)
 
+## Author
 **Ritika Bist**
 **M.Sc Bioinformatics**
   (sikkibist)
