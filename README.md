@@ -1,160 +1,84 @@
 # Transcriptomic Analysis of Human Stromal Cells under Therapy-Induced Senescence and PQQ-Mediated Senotherapeutic Intervention
 
-**Author:** Ritika Bist  
-**Program:** M.Sc. Bioinformatics, Banasthali Vidyapith  
-**Type:** Independent Research Project (Omics Bioinformatics)
-
----
-
-## Overview
-
-This project implements a complete bulk RNA-seq analysis pipeline to investigate transcriptomic alterations in human stromal cells under:
-- **Therapy-induced senescence** (Bleomycin treatment)
-- **PQQ-mediated senotherapeutic intervention** (Bleomycin + PQQ vs Bleomycin alone)
-
-The pipeline was built independently using publicly available data from NCBI GEO, covering all stages from raw data acquisition to differential expression analysis and visualization.
-
----
+Bulk RNA-seq pipeline analyzing therapy-induced senescence in human dermal fibroblasts, and whether PQQ (pyrroloquinoline quinone) modulates the senescence transcriptional program.
 
 ## Dataset
 
-| Parameter | Details |
-|---|---|
-| GEO Accession | GSE290476 |
-| BioProject | PRJNA1228135 |
-| Organism | *Homo sapiens* |
-| Cell Type | Human dermal fibroblasts / stromal cells |
-| Experiment Type | Bulk RNA-seq (paired-end, 151 bp) |
-| Conditions | Bleomycin-treated (TFEB-KD) vs Wild-type control |
-| Biological Replicates | 3 per condition |
-| Total Samples | 9 |
-| Sequencing Depth | ~14–18 Gb per sample |
+- **GEO Accession:** GSE290476
+- **BioProject:** PRJNA1228135
+- **Organism:** *Homo sapiens*
+- **Cell type:** Human dermal fibroblasts
+- **Design:** 3 conditions × 3 biological replicates = 9 samples
+  - Control (None)
+  - Bleomycin (induces therapy-related senescence)
+  - Bleomycin + PQQ (senotherapeutic intervention)
+- **Sequencing:** Paired-end, 151 bp reads, 18 FASTQ files total (~14–18 Gb/sample)
 
----
+## Pipeline
 
-## Pipeline Overview
+**Phase 1 — Dataset Selection**
+Dataset evaluated and selected for organism, assay type, clear control/treatment design, and biological replication.
 
-```
-Raw FASTQ → FastQC/MultiQC → Trimmomatic → HISAT2 → StringTie → DESeq2 → Visualization
-```
+**Phase 2 — Quality Assessment (FastQC v0.12.1)**
+- >99.9% of bases at Phred ≥ Q30
+- GC content 47–48%, unimodal distribution
+- Adapter contamination: 4–5% at 3′ ends
+- Overrepresented sequences <1% of reads (mostly poly-G artifacts)
+- No critical QC failures across all 18 files
 
-### Phase 1 — Dataset Selection & Raw Data Acquisition
-- Dataset evaluated for organism, experiment type, replicate availability, and relevance to stress-induced senescence
-- SRA runs downloaded using `fasterq-dump`
-- Sample-to-condition mapping validated before download
+**Phase 3 — Trimming (Trimmomatic v0.40)**
+- `ILLUMINACLIP:TruSeq3-PE.fa:2:30:10`, `SLIDINGWINDOW:4:20`, `MINLEN:36`
+- Read loss <10% (e.g., one sample: 28.2M → 26.8M reads)
+- Adapter content substantially reduced post-trim; GC content and duplication profile unchanged
 
-### Phase 2 — Quality Assessment (FastQC + MultiQC)
-- 18 FASTQ files assessed (paired-end: 9 samples × 2)
-- Key metrics: Phred scores ≥ Q30 across all samples, GC content ~47–48% (unimodal, bell-shaped), adapter contamination ~4–5% at 3′ ends
-- No critical failures; minor adapter presence flagged for trimming
+**Phase 4 — Alignment (HISAT2 v2.2.1)**
+- Reference: GRCh38, Ensembl annotation `Homo_sapiens.GRCh38.115.gtf`
+- Across 9 samples: 91–92% mapped reads, 88–89% properly paired, <2% singletons, no duplicates detected
+- All BAMs sorted and indexed
 
-### Phase 3 — Read Trimming (Trimmomatic)
-- Adapter removal: `TruSeq3-PE.fa`
-- Parameters: `ILLUMINACLIP:2:30:10`, `SLIDINGWINDOW:4:20`, `MINLEN:36`
-- Read loss: <10% across all samples
-- Post-trimming adapter content: substantially reduced; GC content stable at ~47%
+**Phase 5 — Transcript Assembly & Quantification (StringTie v3.0.3)**
+- Reference-guided assembly per sample
+- Gene-level abundance tables consolidated via `prepDE.py3` into a raw count matrix
 
-### Phase 4 — Genome Alignment (HISAT2)
-- Reference genome: **GRCh38** (`Homo_sapiens.GRCh38.115.gtf`)
-- Splice-aware alignment for accurate exon–exon junction handling
-- All 9 samples produced sorted, indexed BAM files
+**Phase 6 — Differential Expression (DESeq2 v1.51.6)**
+- Input: 85,321 genes × 9 samples (raw counts)
+- Negative binomial GLM; log2FC shrinkage via `apeglm`
+- PCA: PC1 and PC2 together capture ~50% of variance; clear separation between conditions, tight within-group clustering
 
-**Alignment Statistics:**
-
-| Sample | Total Reads | Mapped (%) | Properly Paired (%) | Singletons (%) |
-|---|---|---|---|---|
-| SRR28735502 | 10,146,571 | 91.74 | 88.57 | 1.92 |
-| SRR28735503 | 11,172,051 | 91.93 | 88.81 | 1.90 |
-| SRR28735504 | 11,249,268 | 91.54 | 88.37 | 1.93 |
-| SRR28735505 | 10,581,730 | 91.15 | 87.52 | 2.35 |
-| SRR28735506 | 10,713,840 | 92.17 | 89.05 | 1.91 |
-| SRR28735507 | 10,610,912 | 91.60 | 88.50 | 1.92 |
-| SRR28735508 | 10,584,718 | 91.69 | 88.56 | 1.96 |
-| SRR28735509 | 10,396,997 | 91.72 | 88.72 | 1.71 |
-| SRR28735510 | 11,049,478 | 92.26 | 89.44 | 1.58 |
-
-### Phase 5 — Transcript Assembly & Quantification (StringTie)
-- Reference-guided transcript assembly using GRCh38 annotation
-- Gene-level abundance tables generated per sample
-- Raw count matrix consolidated using `prepDE.py3`
-- Total gene matrix: **85,321 genes × 9 samples**
-- Raw counts used as input to DESeq2 (preserves count structure for negative binomial modeling)
-
-### Phase 6 — Differential Expression Analysis (DESeq2)
-- Negative binomial GLM fitted to raw counts
-- Internal normalization via median-of-ratios method
-- Log2 fold-change shrinkage applied (apeglm) for stable visualization
-- Two contrasts analyzed:
-
-**DESeq2 Results Summary:**
-
-| Comparison | Upregulated | Downregulated | Total Significant DEGs |
+| Comparison | Upregulated | Downregulated | Total significant |
 |---|---|---|---|
 | Bleomycin vs None | 4,581 | 3,373 | **7,954** |
-| Bleomycin/PQQ vs Bleomycin | 1,192 | 1,387 | **2,579** |
+| Bleomycin+PQQ vs Bleomycin | 1,192 | 1,387 | **2,579** |
 
-**PCA Results:**
-- PC1 = 38%, PC2 = 12% (~50% variance captured)
-- Clear separation between senescent (treated) and control samples along PC1
-- Tight within-group clustering confirms replicate consistency and minimal batch effect
+**Phase 7 — Visualization**
+PCA plot, MA plot, volcano plot, and heatmap of top differentially expressed genes.
 
-### Phase 7 — Visualization (R)
-- **MA Plot** — global DEG distribution; outliers indicate SASP factors, DNA damage response genes, mitotic regulators
-- **Heatmap** — top 50 DEGs; samples cluster by condition confirming condition-specific transcriptional program
-- **PCA Plot** — global transcriptomic separation between treated and control
-- **Volcano Plot** — effect size vs statistical significance; upregulated SASP factors, oxidative stress regulators, cell cycle inhibitors; downregulated DNA replication and mitotic checkpoint genes
+## Interpretation
 
----
-
-## Biological Interpretation
-
-**Bleomycin-induced senescence** triggered a strong transcriptional response (~8k DEGs), consistent with therapy-induced premature senescence (TIPS). Upregulated genes reflect core senescence hallmarks: SASP factors, DNA damage response, cell cycle arrest (p21/p53 pathway). Downregulated genes include DNA replication machinery and mitotic regulators.
-
-**PQQ intervention** partially modulated bleomycin-induced changes (~2.5k DEGs), with roughly balanced up/downregulation suggesting both rescued and further induced genes — consistent with partial senotherapeutic activity.
-
----
+- **Bleomycin vs None:** Large-scale transcriptional response (~8k genes), consistent with strong PCA separation. Upregulated genes associated with cell cycle inhibition, DNA damage response, and SASP factors; downregulated genes associated with DNA replication and mitotic machinery.
+- **Bleomycin+PQQ vs Bleomycin:** More moderate response (~2.6k genes), roughly balanced up/down, indicating partial modulation of the senescence program by PQQ.
 
 ## Tools & Versions
 
 | Tool | Version | Purpose |
 |---|---|---|
 | FastQC | v0.12.1 | Sequencing quality assessment |
-| MultiQC | — | Aggregate QC reporting |
 | Trimmomatic | v0.40 | Adapter and quality trimming |
-| HISAT2 | v2.2.1 | Splice-aware genome alignment |
+| HISAT2 | v2.2.1 | Genome alignment |
 | StringTie | v3.0.3 | Transcript assembly & quantification |
 | DESeq2 | v1.51.6 | Differential expression analysis |
-| R | — | Statistical analysis & visualization |
 
----
+## Limitations
 
-## Repository Structure
+- 3 biological replicates per condition — sufficient for DESeq2 modeling but limits statistical power for subtle changes
+- Bulk RNA-seq cannot resolve cell-population heterogeneity
+- No functional enrichment (GO/KEGG) performed within this pipeline
+- Reference-guided assembly limited by GRCh38.115 annotation completeness
 
-```
-├── figures/          # MA plot, heatmap, PCA plot, volcano plot
-├── report/           # Full project report (PDF)
-└── README.md
-```
+## Future Work
 
----
-
-## Limitations & Future Directions
-
-**Current limitations:**
-- 3 biological replicates per condition (limits statistical power for subtle changes)
-- Bulk RNA-seq cannot resolve cellular heterogeneity
-- Functional enrichment (GO/KEGG) not yet performed
-
-**Planned extensions:**
-- Gene Ontology and KEGG pathway enrichment analysis
+- GO/KEGG pathway enrichment on the DEG lists above
+- Additional biological replicates to improve statistical power
+- qPCR validation of key DEGs
 - Single-cell RNA-seq to resolve subpopulation-specific responses
 - Multi-omics integration (proteomics/epigenomics)
-- Experimental validation of key DEGs via qPCR
-
----
-
-## Contact
-
-**Ritika Bist**  
-M.Sc. Bioinformatics, Banasthali Vidyapith  
-GitHub: [sikkibist](https://github.com/sikkibist)
